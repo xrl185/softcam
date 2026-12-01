@@ -7,8 +7,8 @@
 namespace softcam {
 
 
-const char NamedMutexName[] = "DirectShow Softcam/NamedMutex";
-const char SharedMemoryName[] = "DirectShow Softcam/SharedMemory";
+const char NamedMutexName[] = "TTLiveCam/NamedMutex";
+const char SharedMemoryName[] = "TTLiveCam/SharedMemory";
 const uint8_t ProtocolVersion = 2;
 
 

@@ -1,0 +1,60 @@
+# 复制到 softcam fork 的 .github/workflows/build-dll.yml
+# 作用：在 GitHub 托管的 windows-latest（自带 VS2022 + Windows SDK）上编译
+#       x64 / Win32 两份 softcam.dll，并作为 artifact 上传，本地无需安装任何 C++ 工具链。
+name: Build Softcam (customized)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - '.github/workflows/build-dll.yml'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [x64, Win32]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 确认定制已生效（CLSID / 设备名 / IPC 名）
+        shell: pwsh
+        run: |
+          Select-String -Path src/softcam/softcam.cpp -Pattern 'CLSID_DShowSoftcam|FILTER_NAME' -Context 0,1
+          Select-String -Path src/softcamcore/FrameBuffer.cpp -Pattern 'NamedMutexName|SharedMemoryName'
+          if (-not (Select-String -Path src/softcamcore/FrameBuffer.cpp -Pattern 'NamedMutexName\s*\[\]\s*=\s*"(?!DirectShow Softcam/)')) {
+            throw "FrameBuffer.cpp 的 IPC 名仍是上游默认值，先跑 apply-customize.ps1"
+          }
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - name: Build ${{ matrix.platform }}
+        shell: pwsh
+        run: |
+          $projects = @(
+            'src/baseclasses/BaseClasses.vcxproj',
+            'src/softcamcore/softcamcore.vcxproj',
+            'src/softcam/softcam.vcxproj'
+          )
+          foreach ($project in $projects) {
+            msbuild $project /m /p:Configuration=Release /p:Platform=${{ matrix.platform }} /v:minimal /nologo
+            if ($LASTEXITCODE -ne 0) { throw "构建失败: $project" }
+          }
+
+      - name: 校验产物
+        shell: pwsh
+        run: |
+          $dll = "dist/bin/${{ matrix.platform }}/softcam.dll"
+          if (-not (Test-Path $dll)) { throw "未找到 $dll" }
+          Get-Item $dll | Select-Object FullName, Length
+          "SHA256 = " + (Get-FileHash $dll -Algorithm SHA256).Hash
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: softcam-${{ matrix.platform }}
+          path: dist/bin/${{ matrix.platform }}/softcam.dll
+          if-no-files-found: error
